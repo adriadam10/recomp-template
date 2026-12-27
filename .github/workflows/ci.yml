@@ -1,0 +1,108 @@
+name: CI
+
+# The whole package is built on every change, as a release builds it (packaging/build.sh), and then tried on Linux and Windows as a
+# player has it: set up from a copy, played, and updated from an older version.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx ruff check --select E9,F,B tools tests
+      - run: uvx check-jsonschema --schemafile https://recomplauncher.com/schema/recomplauncher.json packaging/recomplauncher.json
+      - run: python3 -m unittest discover -s tests -v
+      - run: shellcheck tools/*.sh tools/git/pre-commit packaging/build.sh
+
+  package:
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows]
+    steps:
+      - run: apt-get update -qq && apt-get install -qq -y --no-install-recommends ca-certificates git > /dev/null  # for the submodule
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: ./.github/actions/package
+        with:
+          system: ${{ matrix.system }}
+          version: 0.0.1
+      - name: The same program as the next version, for the update
+        run: |
+          [ "${{ matrix.system }}" = linux ] || export LLVM_MINGW=$PWD/build-release/windows/llvm-mingw
+          program=$(ls build-release/${{ matrix.system }}/program/example-recomp build-release/${{ matrix.system }}/program/example-recomp.exe 2> /dev/null || true)
+          python3 tools/package.py "$program" 0.0.2 build-release/dist --system ${{ matrix.system }} --downloads build-release/downloads
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: |
+            build-release/dist/*.AppImage
+            build-release/dist/*.tar.xz
+            build-release/dist/*.zip
+          compression-level: 0
+          retention-days: 7
+
+  try:
+    name: try-${{ matrix.system }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest, end: tar.xz, program: example-recomp }
+          - { system: windows, os: windows-latest, end: zip, program: example-recomp.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OLD: example-recomp-0.0.1-${{ matrix.system }}-x86_64
+      NEW: example-recomp-0.0.2-${{ matrix.system }}-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.system }}
+      - run: python -c "import shutil; shutil.unpack_archive('$OLD.${{ matrix.end }}', '.')"
+      - name: It refuses a file that is not the game
+        run: |
+          echo hello > copy.example
+          "$OLD/${{ matrix.program }}" --prepare --game=copy.example --data other | tee out.txt || true
+          grep '^wrong-input game ' out.txt
+      - name: It sets the game up with nothing of this machine's
+        run: |
+          "$OLD/${{ matrix.program }}" --prepare --game=tests/example.example --data data | tee out.txt
+          grep '^progress 1.000 ' out.txt
+      - name: It plays, and shows what it should
+        run: mkdir pictures && PICTURES_OUT=pictures python tools/pictures.py "$OLD/${{ matrix.program }}" data
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: pictures-${{ matrix.system }}
+          path: pictures
+      - name: It takes a newer version
+        run: python tools/update_try.py "$OLD.${{ matrix.end }}" "$NEW.${{ matrix.end }}" data update
+      - name: And as an AppImage
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get install -qq -y libfuse2t64 > /dev/null
+          python tools/update_try.py "$OLD.AppImage" "$NEW.AppImage" data update-image

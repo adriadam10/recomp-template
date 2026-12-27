@@ -1,0 +1,72 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Example Game Recompiled",
+  "repo": "adriadam10/example-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Example Game (.example)",
+      "formats": [{ "type": "file", "extensions": ["example"] }]
+    }
+  ],
+  "start": {
+    "program": ["AppRun", "example-recomp.exe"],
+    "args": ["--data", "{data}"]
+  },
+  "prepare": {
+    "program": ["AppRun", "example-recomp.exe"],
+    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "label": "Build the game from your copy",
+    "done": ["{data}/ready", "{data}/game/copy.example"],
+    "keeps_copy": true
+  },
+  "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/user/settings.ini" }] }],
+  "saves": ["{data}/user"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/mods" }]
+  },
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "choices": [
+        { "label": "System's", "set": { "language": "" } },
+        { "label": "English", "set": { "language": "en" } },
+        { "label": "Español", "set": { "language": "es" } },
+        { "label": "Français", "set": { "language": "fr" } },
+        { "label": "Deutsch", "set": { "language": "de" } },
+        { "label": "Italiano", "set": { "language": "it" } }
+      ],
+      "defaults": { "language": "" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Full screen",
+      "choices": [
+        { "label": "Off", "set": { "fullscreen": "0" } },
+        { "label": "On", "set": { "fullscreen": "1" } }
+      ],
+      "defaults": { "fullscreen": "0" }
+    },
+    {
+      "id": "smooth",
+      "label": "Smooth picture",
+      "choices": [
+        { "label": "Off", "set": { "smooth": "0" } },
+        { "label": "On", "set": { "smooth": "1" } }
+      ],
+      "defaults": { "smooth": "0" }
+    }
+  ],
+  "system": {
+    "windows": { "version": "10.0.17763" },
+    "linux": { "glibc": "2.35" },
+    "minimum": {
+      "os": "Windows 10 (version 1809) or 11, 64-bit, or 64-bit Linux from 2022 or newer",
+      "storage": "1 GB"
+    }
+  }
+}

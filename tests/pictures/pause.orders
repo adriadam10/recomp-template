@@ -1,0 +1,5 @@
+# Escape stops the game: the frame before the menu and after it is the same one
+LEFT 10
+KEY Escape
+WAIT 30
+FRAME paused.png

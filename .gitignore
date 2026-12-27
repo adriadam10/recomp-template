@@ -1,0 +1,12 @@
+/build/
+/build-release/
+/data/
+/scratchpad/
+__pycache__/
+.ruff_cache/
+.cache/
+compile_commands.json
+*.o
+*.so
+*.dll
+*.log

@@ -1,0 +1,6 @@
+# The player moves, stops at the edge and turns white
+WAIT 30
+FRAME start.png
+RIGHT 40
+A+DOWN 20
+FRAME moved.png
