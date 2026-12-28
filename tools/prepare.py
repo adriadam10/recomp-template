@@ -119,8 +119,8 @@ def with_profile(cc: list[str], folder: Path, env: dict, log) -> tuple[list[str]
     print(f"profile: not used: {why[-300:]}" if why else "profile: used", file=log)
     if why:
         return [], []
-    if WINDOWS:
-        return use, []
+    if WINDOWS:  # (there clang names what runs only when each function has its section, and the linker sorts them by name)
+        return [*use, "-ffunction-sections"], []
     (folder / "hot.ld").write_text("SECTIONS { .text.hot : { *(.text.hot .text.hot.*) } } INSERT BEFORE .text;\n")
     return use, [f"-Wl,-T,{folder / 'hot.ld'}"]  # (zig refuses -z keep-text-section-prefix, which would do the same)
 
