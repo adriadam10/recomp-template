@@ -176,7 +176,8 @@ def main() -> None:
     update = app / "setup" / ("recomp-update.exe" if windows else "recomp-update")
     shutil.copy2(fetch("recomp-update" + "-windows" * windows, a.downloads), update)
     update.chmod(0o755)
-    for pattern in SOURCES:
+    trained = ["tools/game.profdata.xz"] if (ROOT / "tools/game.profdata.xz").exists() else []  # tools/pgo.py
+    for pattern in SOURCES + trained:
         found = sorted(ROOT.glob(pattern))
         if not found:
             raise SystemExit(f"no {pattern}")

@@ -6,6 +6,7 @@ and tried on Linux and Windows:
 - **A launcher and a pause menu** ([recomp-menu](https://github.com/adriadam10/recomp-menu)), with the first set-up from the player's own copy.
 - **The set-up on the player's PC**: the copy is translated to C and compiled there, with the Python and the compiler that the package brings,
   so nothing of the game is ever in the repository or its releases.
+- **A trained profile** (`tools/pgo.py`): the game is compiled on the player's PC, Linux or Windows, for the code that really runs.
 - **Its own update**, if the player accepts it ([recomp-update](https://github.com/adriadam10/recomp-update)), with a copy of the saves before.
 - **The player's mods**: a page to turn each one on or off and put them in order, and the list that the game reads at each start.
 - **Packages** for Linux (`.AppImage`, `.tar.xz`) and Windows (`.zip`), ready for [RecompLauncher](https://recomplauncher.com).

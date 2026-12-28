@@ -92,6 +92,7 @@ jobs:
         run: |
           "$OLD/${{ matrix.program }}" --prepare --game=tests/example.example --data data | tee out.txt
           grep '^progress 1.000 ' out.txt
+          grep '^profile: used' data/logs/setup.log  # compiled with tools/game.profdata.xz (tools/pgo.py)
       - name: It plays, and shows what it should
         run: mkdir pictures && PICTURES_OUT=pictures python tools/pictures.py "$OLD/${{ matrix.program }}" data
       - uses: actions/upload-artifact@v7

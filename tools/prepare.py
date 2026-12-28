@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import lzma
 import os
 import shutil
 import subprocess
@@ -32,6 +33,7 @@ WINDOWS = os.name == "nt"
 MODULE = "game.dll" if WINDOWS else "game.so"
 FLAGS = ["-O2", "-w", "-ffp-contract=off", "-fno-strict-aliasing", "-std=gnu11", *([] if WINDOWS else ["-fPIC"])]
 TARGET = "x86_64-windows-gnu" if WINDOWS else "x86_64-linux-gnu.2.31"  # (no newer glibc than the program asks for)
+PROFILE = ROOT / "tools/game.profdata.xz"  # how often each function of the game ran (tools/pgo.py), if it was trained
 HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}  # no console window for each step
 
 
@@ -71,6 +73,8 @@ def sources_id() -> str:
     h = hashlib.sha256(" ".join(FLAGS).encode())
     for name in ("tools/prepare.py", "tools/translate.py", "runtime/machine.h"):
         h.update(name.encode() + b"\0" + (ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
+    if PROFILE.exists():
+        h.update(PROFILE.read_bytes())
     return h.hexdigest()
 
 
@@ -97,9 +101,34 @@ def put(new: Path, out: Path) -> None:
         new.replace(out)
 
 
+def with_profile(cc: list[str], folder: Path, env: dict, log) -> tuple[list[str], list[str]]:
+    """The flags that compile and link the game with its trained profile: the paths that run are laid out straight and kept together.
+    Tried first on an empty file: gcc and a clang older than the profile's cannot read it, and the game is then made without."""
+    if not PROFILE.exists():
+        return [], []
+    try:
+        (folder / "game.profdata").write_bytes(lzma.decompress(PROFILE.read_bytes()))
+        why = ""
+    except (OSError, lzma.LZMAError) as e:
+        why = str(e)
+    use, empty = [f"-fprofile-instr-use={folder / 'game.profdata'}"], folder / "empty.h"
+    if not why:
+        empty.write_text("")
+        cmd = [*cc, *use, "-x", "c", "-c", str(empty), "-o", str(folder / "empty.out")]
+        why = subprocess.run(cmd, capture_output=True, text=True, env=env, **HIDDEN).stderr.strip()
+    print(f"profile: not used: {why[-300:]}" if why else "profile: used", file=log)
+    if why:
+        return [], []
+    if WINDOWS:
+        return use, []
+    (folder / "hot.ld").write_text("SECTIONS { .text.hot : { *(.text.hot .text.hot.*) } } INSERT BEFORE .text;\n")
+    return use, [f"-Wl,-T,{folder / 'hot.ld'}"]  # (zig refuses -z keep-text-section-prefix, which would do the same)
+
+
 def compile_code(folder: Path, out: Path, log) -> None:
     cc = compiler()
     env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": str(folder / "zig"), "ZIG_LOCAL_CACHE_DIR": str(folder / "zig")}
+    use, link = with_profile(cc, folder, env, log)
     files = sorted(folder.glob("*.c"), key=lambda p: -p.stat().st_size)  # the largest first, so none is left for the end
     total, done = sum(p.stat().st_size for p in files), 0
 
@@ -107,7 +136,7 @@ def compile_code(folder: Path, out: Path, log) -> None:
         return subprocess.run([*cc, *map(str, args)], capture_output=True, text=True, env=env, **HIDDEN)
 
     def one(src: Path) -> tuple[Path, subprocess.CompletedProcess]:
-        return src, run(*FLAGS, "-I", ROOT / "runtime", "-c", src, "-o", src.with_suffix(".o"))
+        return src, run(*FLAGS, *use, "-I", ROOT / "runtime", "-c", src, "-o", src.with_suffix(".o"))
 
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:  # (a big game: as many as fit in the free memory, see layton-recomp)
         for f in as_completed([pool.submit(one, p) for p in files]):
@@ -119,7 +148,7 @@ def compile_code(folder: Path, out: Path, log) -> None:
             done += src.stat().st_size
             say(0.3 + 0.6 * done / total, "Compiling the game's code")
     part = folder / out.name  # (on Windows a .lib is left next to it)
-    r = run("-shared", *(p.with_suffix(".o") for p in files), "-o", part)
+    r = run("-shared", *link, *(p.with_suffix(".o") for p in files), "-o", part)
     log.write(r.stderr)
     if r.returncode:
         raise Failed(f"The game's code was not linked: {r.stderr.strip()[-600:]}")
